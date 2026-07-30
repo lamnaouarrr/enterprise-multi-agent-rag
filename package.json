@@ -1,7 +1,7 @@
 {
   "name": "enterprise-multi-agent-rag",
   "version": "1.0.0",
-  "description": "Enterprise multi-agent RAG assistant built with TypeScript, Node.js, OpenAI, LangGraph, LangChain, and MongoDB Atlas Vector Search.",
+  "description": "Zero-cost enterprise RAG backend using local Ollama models and optional MongoDB Atlas Free Vector Search.",
   "main": "dist/server.js",
   "type": "module",
   "scripts": {
@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "embeddings:backfill": "tsx src/scripts/backfill-embeddings.ts",
+    "vector:index": "tsx src/scripts/create-vector-index.ts",
+    "retrieval:query": "tsx src/scripts/query-retrieval.ts"
   },
   "repository": {
     "type": "git",

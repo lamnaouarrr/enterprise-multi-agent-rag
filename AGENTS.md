@@ -12,7 +12,16 @@ Do not create a duplicate repository, nested project root, second clone, or simi
 
 ## Project objective
 
-Build an interview-quality enterprise multi-agent Retrieval-Augmented Generation application using Node.js 24 LTS, TypeScript, Express, OpenAI API, LangChain JS, LangGraph JS, MongoDB Atlas, MongoDB Atlas Vector Search, Zod, Pino, Vitest, Supertest, and Docker.
+Build a zero-cost, interview-quality enterprise multi-agent Retrieval-Augmented Generation application using Node.js 24 LTS, TypeScript, Express, local Ollama models, optional MongoDB Atlas Free Vector Search, Zod, Pino, Vitest, and Supertest.
+
+## Zero-cost provider rules
+
+- Local Ollama is the default embedding and future chat-model runtime.
+- No paid API, paid subscription, or paid cloud resource may be required for development or tests.
+- OpenAI, Azure OpenAI, Hugging Face, and other providers are optional Step 6 adapters only.
+- Do not require or request an OpenAI API key.
+- Provider consumers depend on `EmbeddingProvider`, never directly on Ollama.
+- Tests use deterministic fake providers and in-memory repositories.
 
 ## Required verification before implementation
 
@@ -72,6 +81,18 @@ The current directory and Git root must resolve to the required repository path.
 - Cross-collection completion and deletion must remain transactionally consistent.
 - Do not add embeddings or vector-search fields until Step 3 is explicitly requested.
 
+## Embedding and retrieval invariants
+
+- Step 3 is complete: local Ollama embeddings, explicit backfill, explicit Atlas Vector Search index management, and tenant-scoped evidence retrieval are implemented.
+- Never embed during module import or server startup.
+- Never download or pull an Ollama model automatically.
+- Never create, delete, or replace a vector-search index automatically on server startup.
+- Existing compatible chunk embeddings are skipped unless a CLI force option is explicit.
+- Validate vectors as non-empty, finite, consistently dimensioned numeric arrays.
+- Never log complete vectors, query text, or full chunk text.
+- Retrieval tenant scope is mandatory and server-controlled; optional document filters remain within that tenant.
+- Retrieval returns evidence only. Do not generate answers until Step 4 is explicitly requested.
+
 ## Testing expectations
 
 - Add meaningful tests for every implemented endpoint and important utility.
@@ -87,12 +108,12 @@ npm run build
 
 ## Roadmap
 
-1. TypeScript API foundation.
-2. Document ingestion.
-3. Embeddings and retrieval.
-4. Single-agent RAG baseline.
-5. Multi-agent LangGraph workflow.
-6. Security and reliability.
-7. Evaluation, deployment, and presentation.
+1. TypeScript API foundation: complete.
+2. Document ingestion: complete.
+3. Local embeddings and MongoDB vector retrieval: complete.
+4. Single-agent RAG using a local Ollama chat model.
+5. Multi-agent LangGraph workflow using local models.
+6. Security, authentication, reliability, and optional provider adapters.
+7. Evaluation, deployment options, and interview presentation.
 
 Future agents must implement only the step explicitly requested by the user. Steps 3-7 must not be implemented unless the user explicitly requests the corresponding step.

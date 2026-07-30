@@ -11,10 +11,18 @@ import { DocumentService } from "./documents/document.service.js";
 import { DocumentController } from "./documents/document.controller.js";
 import { createDocumentRouter } from "./documents/document.routes.js";
 import type { DocumentParserRegistry } from "./ingestion/document-parser.js";
+import type { EmbeddingRepository } from "./embeddings/embedding.repository.js";
+import type { EmbeddingProvider } from "./embeddings/embedding.types.js";
+import { createEmbeddingProvider } from "./embeddings/embedding-provider.js";
+import { RetrievalService } from "./retrieval/retrieval.service.js";
+import { RetrievalController } from "./retrieval/retrieval.controller.js";
+import { createRetrievalRouter } from "./retrieval/retrieval.routes.js";
 
 export interface CreateAppOptions {
   documentRepository?: DocumentRepository;
   documentParserRegistry?: DocumentParserRegistry;
+  embeddingRepository?: EmbeddingRepository;
+  embeddingProvider?: EmbeddingProvider;
 }
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
@@ -22,6 +30,11 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   const repository = options.documentRepository ?? new MongoDocumentRepository();
   const service = new DocumentService(repository, options.documentParserRegistry);
   const controller = new DocumentController(service);
+  const embeddingRepository =
+    options.embeddingRepository ?? new MongoDocumentRepository();
+  const embeddingProvider = options.embeddingProvider ?? createEmbeddingProvider();
+  const retrievalService = new RetrievalService(embeddingRepository, embeddingProvider);
+  const retrievalController = new RetrievalController(retrievalService);
 
   application.disable("x-powered-by");
 
@@ -31,6 +44,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
 
   application.use(healthRouter);
   application.use(createDocumentRouter(controller));
+  application.use(createRetrievalRouter(retrievalController));
 
   application.use(notFoundMiddleware);
   application.use(errorHandlerMiddleware);

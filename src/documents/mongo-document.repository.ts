@@ -8,6 +8,17 @@ import {
 } from "mongodb";
 
 import { getMongoDatabase } from "../db/mongo.js";
+import {
+  VectorIndexUnavailableError,
+  type ChunkEmbeddingUpdate,
+  type EmbeddingChunk,
+  type EmbeddingChunkScope,
+  type EmbeddingCompatibility,
+  type EmbeddingRepository,
+  type FindEmbeddingChunksOptions,
+  type SemanticSearchOptions,
+  type SemanticSearchRecord
+} from "../embeddings/embedding.repository.js";
 import type { SupportedMimeType } from "../ingestion/file-validation.js";
 import {
   DuplicateDocumentError,
@@ -55,6 +66,12 @@ interface MongoChunk {
     mimeType: SupportedMimeType;
   };
   createdAt: Date;
+  embedding?: number[];
+  embeddingProvider?: string;
+  embeddingModel?: string;
+  embeddingDimensions?: number;
+  embeddingVersion?: number;
+  embeddedAt?: Date;
 }
 
 function toDocumentRecord(record: WithId<MongoDocument>): DocumentRecord {
@@ -76,7 +93,46 @@ function toDocumentRecord(record: WithId<MongoDocument>): DocumentRecord {
   };
 }
 
-export class MongoDocumentRepository implements DocumentRepository {
+function chunkScopeFilter(scope: EmbeddingChunkScope): Filter<MongoChunk> {
+  return {
+    tenantId: scope.tenantId,
+    ...(scope.documentId ? { documentId: new ObjectId(scope.documentId) } : {})
+  };
+}
+
+function incompatibleEmbeddingFilter(
+  compatibility: EmbeddingCompatibility
+): Filter<MongoChunk> {
+  return {
+    $or: [
+      { embedding: { $exists: false } },
+      { embeddingProvider: { $ne: compatibility.provider } },
+      { embeddingModel: { $ne: compatibility.model } },
+      { embeddingVersion: { $ne: compatibility.version } },
+      ...(compatibility.dimensions
+        ? [{ embeddingDimensions: { $ne: compatibility.dimensions } }]
+        : [])
+    ]
+  };
+}
+
+function toEmbeddingChunk(record: WithId<MongoChunk>): EmbeddingChunk {
+  return {
+    id: record._id.toHexString(),
+    tenantId: record.tenantId,
+    documentId: record.documentId.toHexString(),
+    text: record.text,
+    ...(record.embedding ? { embedding: record.embedding } : {}),
+    ...(record.embeddingProvider ? { embeddingProvider: record.embeddingProvider } : {}),
+    ...(record.embeddingModel ? { embeddingModel: record.embeddingModel } : {}),
+    ...(record.embeddingDimensions
+      ? { embeddingDimensions: record.embeddingDimensions }
+      : {}),
+    ...(record.embeddingVersion ? { embeddingVersion: record.embeddingVersion } : {})
+  };
+}
+
+export class MongoDocumentRepository implements DocumentRepository, EmbeddingRepository {
   private database(): Db {
     try {
       return getMongoDatabase();
@@ -279,5 +335,131 @@ export class MongoDocumentRepository implements DocumentRepository {
     }
 
     return deleted;
+  }
+
+  public countChunks(scope: EmbeddingChunkScope): Promise<number> {
+    return this.chunks(this.database()).countDocuments(chunkScopeFilter(scope));
+  }
+
+  public countChunksRequiringEmbedding(
+    scope: EmbeddingChunkScope,
+    compatibility: EmbeddingCompatibility,
+    force: boolean
+  ): Promise<number> {
+    return this.chunks(this.database()).countDocuments({
+      ...chunkScopeFilter(scope),
+      ...(force ? {} : incompatibleEmbeddingFilter(compatibility))
+    });
+  }
+
+  public async findChunksRequiringEmbedding(
+    options: FindEmbeddingChunksOptions
+  ): Promise<EmbeddingChunk[]> {
+    const records = await this.chunks(this.database())
+      .find({
+        ...chunkScopeFilter(options),
+        ...(options.force ? {} : incompatibleEmbeddingFilter(options.compatibility)),
+        ...(options.afterId ? { _id: { $gt: new ObjectId(options.afterId) } } : {})
+      })
+      .sort({ _id: 1 })
+      .limit(options.limit)
+      .toArray();
+    return records.map(toEmbeddingChunk);
+  }
+
+  public async updateChunkEmbeddings(
+    tenantId: string,
+    updates: ChunkEmbeddingUpdate[]
+  ): Promise<number> {
+    if (updates.length === 0) {
+      return 0;
+    }
+    const result = await this.chunks(this.database()).bulkWrite(
+      updates.map((update) => ({
+        updateOne: {
+          filter: {
+            _id: new ObjectId(update.chunkId),
+            documentId: new ObjectId(update.documentId),
+            tenantId
+          },
+          update: {
+            $set: {
+              embedding: update.embedding,
+              embeddingProvider: update.provider,
+              embeddingModel: update.model,
+              embeddingDimensions: update.dimensions,
+              embeddingVersion: update.version,
+              embeddedAt: update.embeddedAt
+            }
+          }
+        }
+      })),
+      { ordered: true }
+    );
+    return result.modifiedCount;
+  }
+
+  public async semanticSearch(options: SemanticSearchOptions): Promise<SemanticSearchRecord[]> {
+    try {
+      const filter = {
+        tenantId: options.tenantId,
+        ...(options.documentIds?.length
+          ? { documentId: { $in: options.documentIds.map((id) => new ObjectId(id)) } }
+          : {})
+      };
+      const records = await this.chunks(this.database())
+        .aggregate<{
+          _id: ObjectId;
+          documentId: ObjectId;
+          text: string;
+          score: number;
+          chunkIndex: number;
+          pageNumber: number | null;
+          lineStart?: number;
+          lineEnd?: number;
+          source: MongoChunk["source"];
+        }>([
+          {
+            $vectorSearch: {
+              index: options.indexName,
+              path: "embedding",
+              queryVector: options.queryVector,
+              numCandidates: Math.max(options.topK * 20, 100),
+              limit: options.topK,
+              filter
+            }
+          },
+          {
+            $project: {
+              documentId: 1,
+              text: 1,
+              chunkIndex: 1,
+              pageNumber: 1,
+              lineStart: 1,
+              lineEnd: 1,
+              source: 1,
+              score: { $meta: "vectorSearchScore" }
+            }
+          }
+        ])
+        .toArray();
+
+      return records.map((record) => ({
+        chunkId: record._id.toHexString(),
+        documentId: record.documentId.toHexString(),
+        text: record.text,
+        score: record.score,
+        chunkIndex: record.chunkIndex,
+        pageNumber: record.pageNumber,
+        ...(record.lineStart === undefined ? {} : { lineStart: record.lineStart }),
+        ...(record.lineEnd === undefined ? {} : { lineEnd: record.lineEnd }),
+        source: record.source
+      }));
+    } catch (error) {
+      if (error instanceof RepositoryUnavailableError) {
+        throw error;
+      }
+      throw new VectorIndexUnavailableError();
+    }
   }
 }

@@ -33,6 +33,9 @@ function integerEnvironmentVariable(options: {
     });
 }
 
+const modelNamePattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const indexNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
 const environmentSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -62,7 +65,54 @@ const environmentSchema = z
       defaultValue: 250,
       minimum: 0,
       maximum: 99_999
-    })
+    }),
+    EMBEDDING_PROVIDER: z.literal("ollama").default("ollama"),
+    OLLAMA_BASE_URL: z
+      .url()
+      .default("http://localhost:11434")
+      .refine((value) => ["http:", "https:"].includes(new URL(value).protocol), {
+        message: "OLLAMA_BASE_URL must use HTTP or HTTPS"
+      }),
+    OLLAMA_EMBEDDING_MODEL: z
+      .string()
+      .trim()
+      .regex(modelNamePattern, "OLLAMA_EMBEDDING_MODEL is invalid")
+      .default("embeddinggemma"),
+    OLLAMA_REQUEST_TIMEOUT_MS: integerEnvironmentVariable({
+      name: "OLLAMA_REQUEST_TIMEOUT_MS",
+      defaultValue: 60_000,
+      minimum: 100,
+      maximum: 300_000
+    }),
+    EMBEDDING_BATCH_SIZE: integerEnvironmentVariable({
+      name: "EMBEDDING_BATCH_SIZE",
+      defaultValue: 20,
+      minimum: 1,
+      maximum: 100
+    }),
+    EMBEDDING_MAX_RETRIES: integerEnvironmentVariable({
+      name: "EMBEDDING_MAX_RETRIES",
+      defaultValue: 2,
+      minimum: 0,
+      maximum: 5
+    }),
+    RETRIEVAL_TOP_K: integerEnvironmentVariable({
+      name: "RETRIEVAL_TOP_K",
+      defaultValue: 5,
+      minimum: 1,
+      maximum: 100
+    }),
+    RETRIEVAL_MAX_TOP_K: integerEnvironmentVariable({
+      name: "RETRIEVAL_MAX_TOP_K",
+      defaultValue: 20,
+      minimum: 1,
+      maximum: 100
+    }),
+    MONGODB_VECTOR_INDEX: z
+      .string()
+      .trim()
+      .regex(indexNamePattern, "MONGODB_VECTOR_INDEX is invalid")
+      .default("chunks_vector_index")
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === "production" && !value.MONGODB_URI) {
@@ -80,28 +130,49 @@ const environmentSchema = z
         message: "CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS"
       });
     }
+
+    if (value.RETRIEVAL_TOP_K > value.RETRIEVAL_MAX_TOP_K) {
+      context.addIssue({
+        code: "custom",
+        path: ["RETRIEVAL_TOP_K"],
+        message: "RETRIEVAL_TOP_K must not exceed RETRIEVAL_MAX_TOP_K"
+      });
+    }
   });
 
-const parsedEnvironment = environmentSchema.safeParse(process.env);
+export function parseEnvironment(input: NodeJS.ProcessEnv) {
+  const parsed = environmentSchema.safeParse(input);
 
-if (!parsedEnvironment.success) {
-  const message = parsedEnvironment.error.issues
+  if (!parsed.success) {
+    const message = parsed.error.issues
     .map((issue) => `${issue.path.join(".") || "environment"}: ${issue.message}`)
     .join("; ");
 
-  throw new Error(`Invalid environment configuration: ${message}`);
+    throw new Error(`Invalid environment configuration: ${message}`);
+  }
+
+  return {
+    nodeEnv: parsed.data.NODE_ENV,
+    port: parsed.data.PORT,
+    logLevel: parsed.data.LOG_LEVEL,
+    mongodbUri: parsed.data.MONGODB_URI || undefined,
+    mongodbDbName: parsed.data.MONGODB_DB_NAME,
+    maxUploadSizeMb: parsed.data.MAX_UPLOAD_SIZE_MB,
+    chunkSizeChars: parsed.data.CHUNK_SIZE_CHARS,
+    chunkOverlapChars: parsed.data.CHUNK_OVERLAP_CHARS,
+    embeddingProvider: parsed.data.EMBEDDING_PROVIDER,
+    ollamaBaseUrl: parsed.data.OLLAMA_BASE_URL.replace(/\/+$/, ""),
+    ollamaEmbeddingModel: parsed.data.OLLAMA_EMBEDDING_MODEL,
+    ollamaRequestTimeoutMs: parsed.data.OLLAMA_REQUEST_TIMEOUT_MS,
+    embeddingBatchSize: parsed.data.EMBEDDING_BATCH_SIZE,
+    embeddingMaxRetries: parsed.data.EMBEDDING_MAX_RETRIES,
+    retrievalTopK: parsed.data.RETRIEVAL_TOP_K,
+    retrievalMaxTopK: parsed.data.RETRIEVAL_MAX_TOP_K,
+    mongodbVectorIndex: parsed.data.MONGODB_VECTOR_INDEX
+  } as const;
 }
 
-export const env = {
-  nodeEnv: parsedEnvironment.data.NODE_ENV,
-  port: parsedEnvironment.data.PORT,
-  logLevel: parsedEnvironment.data.LOG_LEVEL,
-  mongodbUri: parsedEnvironment.data.MONGODB_URI || undefined,
-  mongodbDbName: parsedEnvironment.data.MONGODB_DB_NAME,
-  maxUploadSizeMb: parsedEnvironment.data.MAX_UPLOAD_SIZE_MB,
-  chunkSizeChars: parsedEnvironment.data.CHUNK_SIZE_CHARS,
-  chunkOverlapChars: parsedEnvironment.data.CHUNK_OVERLAP_CHARS
-} as const;
+export const env = parseEnvironment(process.env);
 
 export const isProduction = env.nodeEnv === "production";
 export const isTest = env.nodeEnv === "test";

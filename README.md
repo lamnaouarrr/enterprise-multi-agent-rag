@@ -1,113 +1,128 @@
 # enterprise-multi-agent-rag
 
-Enterprise multi-agent RAG assistant built with TypeScript, Node.js, OpenAI, LangGraph, LangChain, and MongoDB Atlas Vector Search.
+Zero-cost, interview-quality enterprise retrieval backend built with Node.js, TypeScript, Express, local Ollama models, and optional MongoDB Atlas Free Vector Search.
 
-## Project purpose
+## Zero-cost architecture
 
-This interview-quality backend will ingest enterprise documents, retrieve evidence, and answer questions through a controlled multi-agent workflow. Steps 1 and 2 are complete: the current application provides the TypeScript API foundation and document ingestion. OpenAI, embeddings, vector search, RAG generation, LangChain, LangGraph, and agents are intentionally not implemented yet.
+Local development and automated tests require no paid API, subscription, or cloud resource. Ollama runs on the developer's computer and is the default embedding provider. It receives document chunks through `http://localhost:11434/api/embed`, uses `embeddinggemma` by default, needs no API key, and has no per-request charge.
 
-Detailed software, package, environment, MongoDB, and clean-install requirements are in [INSTALLATION_REQUIREMENTS.txt](INSTALLATION_REQUIREMENTS.txt).
+MongoDB Atlas Free is the intended optional live persistence and Vector Search environment. Tests use deterministic fake providers and an in-memory repository, so the project compiles and passes without Ollama, Atlas, internet access, or a MongoDB URI. Live Atlas Vector Search is only verified when an Atlas connection is actually configured.
 
-## Architecture
-
-- `src/app.ts` creates an Express application without opening a port and accepts injected test dependencies.
-- `src/server.ts` owns startup, index initialization, and graceful shutdown.
-- `src/config` validates environment variables and configures redacted JSON logging.
-- `src/db` owns the MongoDB lifecycle and idempotent collection indexes.
-- `src/documents` contains schemas, controllers, services, the repository contract, and MongoDB persistence.
-- `src/ingestion` contains file validation, SHA-256 hashing, parsers, and deterministic chunking.
-- `src/middleware` handles request IDs, tenant scope, in-memory multipart uploads, and errors.
-- `tests` uses Vitest, Supertest, generated PDF fixtures, and an in-memory document repository.
+OpenAI, Azure OpenAI, Hugging Face, and other local models are optional future adapters behind the `EmbeddingProvider` interface. They are not implemented or required in Step 3. OpenAI becomes optional Step 6 work, never a current prerequisite.
 
 ## Roadmap
 
 1. TypeScript API foundation: complete.
 2. Document ingestion: complete.
-3. Embeddings and vector retrieval.
-4. Single-agent RAG baseline.
-5. Multi-agent LangGraph workflow.
-6. Security and reliability.
-7. Evaluation, deployment, and interview presentation.
+3. Local embeddings and MongoDB vector retrieval: complete.
+4. Single-agent RAG using a local Ollama chat model.
+5. Multi-agent LangGraph workflow using local models.
+6. Security, authentication, reliability, and optional provider adapters.
+7. Evaluation, deployment options, and interview presentation.
 
-## Supported ingestion
+## Architecture
 
-- One `.pdf` (`application/pdf`) or UTF-8 `.txt` (`text/plain`) file per request.
-- In-memory processing only; uploaded raw files are never written to local storage.
-- Default upload limit: 10 MB.
-- PDF signature checks and page-preserving extraction.
-- Strict UTF-8 decoding and line metadata for text files.
-- Deterministic character chunks, default size 1,800 with 250-character overlap.
-- SHA-256 duplicate detection scoped by tenant.
-- Separate MongoDB `documents` and `chunks` collections.
+- `src/app.ts` creates an injectable Express application without opening a port.
+- `src/documents` owns document metadata, ingestion orchestration, and repository contracts.
+- `src/ingestion` validates, parses, hashes, and deterministically chunks PDF and UTF-8 text.
+- `src/embeddings` defines the provider boundary, Ollama adapter, vector validation, and explicit backfill.
+- `src/retrieval` validates and serves tenant-scoped evidence retrieval without generating answers.
+- `src/db/vector-index.ts` explicitly creates or verifies the Atlas Vector Search index.
+- `src/scripts` contains validated, explicit backfill, index, and retrieval commands.
+- `tests` uses generated documents, a deterministic fake embedding provider, and in-memory persistence.
 
-Image-only scanned PDFs have no extractable text and are rejected. OCR is a future enhancement. Step 2 does not generate embeddings or create a vector-search index.
+No embedding, model download, or vector-index creation happens during module import or server startup.
 
-## Prerequisites and installation
+## Installation
 
-- Node.js 24 LTS and its bundled npm.
+Prerequisites:
+
+- Windows 10 or 11.
+- Node.js 24 LTS with npm.
 - Git.
-- MongoDB Atlas for live document persistence.
+- Ollama installed locally for live embeddings.
+- Optional MongoDB Atlas Free cluster for live persistence and Vector Search.
 
 ```powershell
 npm ci
+ollama pull embeddinggemma
 ```
 
-Development used the existing repository at:
-
-```text
-C:\Users\ayoub\Desktop\ai-dev-project\enterprise-multi-agent-rag
-```
+Ollama is system software, not an npm dependency. No OpenAI API key is needed. See [INSTALLATION_REQUIREMENTS.txt](INSTALLATION_REQUIREMENTS.txt) for the complete reproducible setup.
 
 ## Environment
 
-Use `.env.example` as a safe template. A local `.env` may be created for development but must never be committed.
+Copy `.env.example` to a local ignored `.env` only when live services are needed. Never commit it.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NODE_ENV` | `development` | `development`, `test`, or `production` |
-| `PORT` | `3000` | HTTP listener port |
-| `LOG_LEVEL` | `info` | Pino log level |
-| `MONGODB_URI` | empty | Atlas URI; required in production and for document API persistence |
+| `NODE_ENV` | `development` | Runtime environment |
+| `PORT` | `3000` | HTTP listener |
+| `LOG_LEVEL` | `info` | Structured logging level |
+| `MONGODB_URI` | empty | Optional Atlas connection |
 | `MONGODB_DB_NAME` | `enterprise_multi_agent_rag` | Database name |
-| `MAX_UPLOAD_SIZE_MB` | `10` | In-memory upload limit, 1-100 MB |
-| `CHUNK_SIZE_CHARS` | `1800` | Maximum character target per chunk |
-| `CHUNK_OVERLAP_CHARS` | `250` | Character overlap; must be smaller than chunk size |
+| `MAX_UPLOAD_SIZE_MB` | `10` | In-memory upload limit |
+| `CHUNK_SIZE_CHARS` | `1800` | Deterministic chunk target |
+| `CHUNK_OVERLAP_CHARS` | `250` | Character overlap |
+| `EMBEDDING_PROVIDER` | `ollama` | Step 3 provider; only `ollama` is accepted |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama API |
+| `OLLAMA_EMBEDDING_MODEL` | `embeddinggemma` | Local embedding model |
+| `OLLAMA_REQUEST_TIMEOUT_MS` | `60000` | Request timeout |
+| `EMBEDDING_BATCH_SIZE` | `20` | Backfill batch size |
+| `EMBEDDING_MAX_RETRIES` | `2` | Transient retry limit |
+| `RETRIEVAL_TOP_K` | `5` | Default result count |
+| `RETRIEVAL_MAX_TOP_K` | `20` | Maximum result count |
+| `MONGODB_VECTOR_INDEX` | `chunks_vector_index` | Explicit search index name |
 
-At startup, a configured MongoDB connection is established and the required indexes are created idempotently. Atlas deployments support the transactions used to keep document/chunk completion and deletion consistent.
+## Document ingestion
 
-## API
+`POST /api/v1/documents` accepts one in-memory `.pdf` or strict UTF-8 `.txt` file. SHA-256 duplicate detection is tenant-scoped. PDF chunks preserve pages; text chunks preserve lines. Raw files are not written to disk.
 
-`GET /health` reports process health. `GET /ready` reports dependency readiness and returns HTTP 503 with `mongodb: "not_configured"` or `"disconnected"` when Atlas cannot serve document operations.
+Document endpoints require `x-tenant-id`:
 
-Every document endpoint requires `x-tenant-id`. This scopes data but is not authentication; authentication and authorization belong to Step 6.
-
-| Method | Path | Result |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/v1/documents` | Upload field `file`; HTTP 201 when ready |
-| `GET` | `/api/v1/documents?page=1&limit=20&status=ready` | Tenant-scoped metadata list |
-| `GET` | `/api/v1/documents/:documentId` | Tenant-scoped status and metadata |
-| `DELETE` | `/api/v1/documents/:documentId` | Delete document and chunks; HTTP 204 |
+| `POST` | `/api/v1/documents` | Upload and ingest |
+| `GET` | `/api/v1/documents` | List tenant metadata |
+| `GET` | `/api/v1/documents/:documentId` | Read status and metadata |
+| `DELETE` | `/api/v1/documents/:documentId` | Delete document and chunks |
+
+## Explicit embedding backfill
+
+Existing Step 2 chunks remain valid without embeddings. Backfill is idempotent by provider, model, dimensions metadata, and embedding version. Compatible chunks are skipped unless `--force` is supplied. `--dry-run` scans without calling Ollama or writing data.
 
 ```powershell
-curl.exe -i -X POST "http://localhost:3000/api/v1/documents" -H "x-tenant-id: demo-tenant" -F "file=@C:\path\employee-handbook.pdf;type=application/pdf"
-curl.exe -i "http://localhost:3000/api/v1/documents?page=1&limit=20" -H "x-tenant-id: demo-tenant"
-curl.exe -i "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
-curl.exe -i -X DELETE "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+npm run embeddings:backfill -- --tenant demo-tenant
+npm run embeddings:backfill -- --tenant demo-tenant --document <document-id> --batch-size 10
+npm run embeddings:backfill -- --tenant demo-tenant --dry-run
+npm run embeddings:backfill -- --tenant demo-tenant --force
 ```
 
-## Data and lifecycle
+Stored metadata includes provider, model, dimensions, embedding version, and timestamp. Vectors and complete chunk text are never logged.
 
-The `documents` collection stores metadata, checksum, processing status, counts, and sanitized failure information. The `chunks` collection stores chunk text, order, page or line metadata, source metadata, and character ranges. API metadata responses never include chunk text.
+## Explicit vector index
 
-Ingestion validates tenant and upload metadata, checks file content, hashes the original bytes, checks same-tenant duplicates, inserts a `processing` document, parses and chunks it, inserts chunks transactionally, and marks the document `ready`. Controlled failures mark the document `failed` and remove partial chunks. Deletion removes chunks and the owning document in one transaction.
+Atlas Vector Search setup is explicit and requires a configured Atlas-compatible deployment. Dimensions come from a tiny verified Ollama embedding or from a validated `--dimensions` argument. Existing compatible indexes are preserved; incompatible indexes cause a safe failure and are never deleted or replaced automatically.
 
-Required indexes:
+```powershell
+npm run vector:index
+npm run vector:index -- --dimensions <verified-dimensions>
+```
 
-- `documents`: unique `{ tenantId: 1, checksumSha256: 1 }`
-- `documents`: `{ tenantId: 1, createdAt: -1 }`
-- `documents`: `{ tenantId: 1, status: 1, createdAt: -1 }`
-- `chunks`: unique `{ documentId: 1, chunkIndex: 1 }`
-- `chunks`: `{ tenantId: 1, documentId: 1 }`
+The `chunks` index uses cosine similarity on `embedding` and filter fields `tenantId` and `documentId`.
+
+## Evidence retrieval
+
+`POST /api/v1/retrieval/search` embeds a bounded query locally, performs tenant-scoped Atlas `$vectorSearch`, optionally filters document IDs, and returns evidence chunks with scores and source metadata. It never returns vectors and does not generate an answer.
+
+```powershell
+curl.exe -i -X POST "http://localhost:3000/api/v1/retrieval/search" -H "Content-Type: application/json" -H "x-tenant-id: demo-tenant" --data "{\"query\":\"What is the annual leave policy?\",\"topK\":5,\"documentIds\":[]}"
+
+npm run retrieval:query -- --tenant demo-tenant --query "annual leave policy"
+npm run retrieval:query -- --tenant demo-tenant --query "annual leave policy" --top-k 3 --document <document-id>
+```
+
+The tenant header scopes data but is not authentication. Authentication and authorization remain Step 6 work.
 
 ## Development and testing
 
@@ -120,12 +135,35 @@ npm run build
 npm start
 ```
 
-The default test suite requires no MongoDB URI, network access, OpenAI, LangChain, or LangGraph. It generates its own PDFs and uses an injected in-memory repository. For an optional Atlas smoke test, configure `MONGODB_URI` and `MONGODB_DB_NAME` locally, start the application, confirm `/ready`, then use the `curl.exe` examples above.
+The default suite mocks Ollama HTTP behavior and uses fake providers/repositories. It needs no external service, API key, internet access, or paid resource.
+
+## Optional live smoke test
+
+1. Install Ollama and run `ollama pull embeddinggemma`.
+2. Create an Atlas Free cluster, database user, and network access rule.
+3. Create a local ignored `.env` with MongoDB settings and the safe Ollama defaults.
+4. Upload only self-generated content under a temporary tenant.
+5. Run explicit embedding backfill.
+6. Run explicit vector-index setup and wait for the Atlas index to become ready.
+7. Query through the retrieval API or CLI.
+8. Delete the temporary document and confirm its chunks are removed.
+
+Fake tests prove application behavior, not live Atlas Vector Search availability.
+
+## Current limitations
+
+- No OCR for scanned PDFs.
+- No answer generation or RAG chat.
+- No local chat model integration yet.
+- No LangChain or LangGraph workflow yet.
+- No authentication yet.
+- No OpenAI integration or requirement.
+- Live retrieval requires an Atlas Free deployment whose Vector Search features are available.
 
 ## Security
 
-Never commit `.env`, MongoDB credentials, raw uploads, or private documents. Uploaded files are untrusted. The application checks extension, MIME type, PDF signatures, UTF-8 validity, binary characteristics, file count, and size. Raw buffers and full extracted text are not written to normal logs. The tenant header is only a scoping mechanism until Step 6 adds real authorization.
+Never commit `.env`, credentials, private documents, raw uploads, exported vectors, or logs. Ollama keeps embedding work local. Logs exclude complete vectors and full chunk text. Retrieval always requires server-controlled tenant scope.
 
 ## Next step
 
-Step 3 is embeddings and vector retrieval: OpenAI embedding generation, batching, MongoDB Atlas Vector Search, metadata filtering, retrieval deduplication, source metadata, and a retrieval test command.
+Step 4 is single-agent RAG using a local Ollama chat model over the evidence returned by Step 3.

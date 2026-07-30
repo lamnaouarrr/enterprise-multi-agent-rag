@@ -34,6 +34,12 @@ export interface ChunkRecordInput {
     mimeType: SupportedMimeType;
   };
   createdAt: Date;
+  embedding?: number[];
+  embeddingProvider?: string;
+  embeddingModel?: string;
+  embeddingDimensions?: number;
+  embeddingVersion?: number;
+  embeddedAt?: Date;
 }
 
 export interface CreateDocumentInput {

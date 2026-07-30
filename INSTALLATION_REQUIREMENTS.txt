@@ -1,95 +1,103 @@
 1. PROJECT
 
-Repository name: enterprise-multi-agent-rag
-Purpose: Interview-quality enterprise document ingestion and, in later roadmap steps, evidence-grounded multi-agent RAG.
-Current completed roadmap step: Step 2 - Document ingestion.
+Repository: enterprise-multi-agent-rag
+Purpose: Zero-cost enterprise document ingestion, local embeddings, and evidence retrieval, with later local-model RAG steps.
+Current completed roadmap step: Step 3 - Local embeddings and MongoDB vector retrieval.
+No paid subscription, paid API, or paid cloud resource is required for development or automated tests.
 
 2. REQUIRED SOFTWARE
 
-- Windows 10 or Windows 11.
-- Node.js 24.x LTS.
-- The npm version bundled with Node.js 24.
+- Windows 10 or 11.
+- Node.js 24.x LTS and its bundled npm.
 - Git.
-- A MongoDB Atlas account and cluster for live persistence.
-- Automated tests must not require a live MongoDB instance.
-- No global npm packages are required.
-- Python, Java, C++, and native build tools are not required by the directly used project packages.
+- Ollama installed as local system software for live embeddings.
+- Default local model: embeddinggemma.
+- Optional MongoDB Atlas Free account and cluster for live Vector Search.
+- No OpenAI API key is required.
+- No global npm package is required by project code.
+- Python, Java, C++, and native build tools are not required.
+- Automated tests require neither Ollama nor Atlas.
 
-3. EXISTING STEP 1 PACKAGES
+3. DIRECT PROJECT PACKAGES
 
-Direct runtime dependencies:
-- dotenv 17.4.2: loads local environment variables.
-- express 5.2.1: HTTP application framework.
-- mongodb 7.5.0: official MongoDB Node.js driver.
-- pino 10.3.1: structured JSON logging.
-- pino-http 11.0.0: request logging with request IDs.
-- zod 4.4.3: environment and external-input validation.
+Runtime:
+- dotenv 17.4.2: local environment loading.
+- express 5.2.1: HTTP API.
+- mongodb 7.5.0: persistence and Atlas Vector Search.
+- multer 2.2.0: bounded in-memory uploads.
+- pdf-parse 2.4.5: page-aware PDF extraction.
+- pino 10.3.1 and pino-http 11.0.0: structured redacted logging.
+- zod 4.4.3: environment, CLI, and HTTP validation.
 
-Direct development dependencies:
-- @eslint/js 10.0.1: ESLint recommended JavaScript rules.
-- @types/express 5.0.6: Express TypeScript declarations.
-- @types/node 26.1.2: Node.js TypeScript declarations.
-- @types/supertest 7.2.1: Supertest TypeScript declarations.
-- eslint 10.8.0: lint runner.
-- globals 17.8.0: runtime globals for ESLint.
-- supertest 7.2.2: HTTP integration testing without a real listener.
-- tsx 4.23.1: TypeScript development runner.
-- typescript 6.0.3: strict TypeScript compiler.
-- typescript-eslint 8.65.0: typed TypeScript lint rules.
-- vitest 4.1.10: test runner.
+Development:
+- @eslint/js 10.0.1, eslint 10.8.0, globals 17.8.0, and typescript-eslint 8.65.0: linting.
+- @types/express 5.0.6, @types/multer 2.2.0, @types/node 26.1.2, and @types/supertest 7.2.1: declarations.
+- pdf-lib 1.17.1: generated PDF fixtures.
+- supertest 7.2.2: HTTP integration tests.
+- tsx 4.23.1: TypeScript CLI/development execution.
+- typescript 6.0.3: strict compilation.
+- vitest 4.1.10: tests.
 
-4. STEP 2 PACKAGES
+Step 3 adds no npm dependency. Node.js 24 built-in fetch is used for Ollama.
 
-Direct runtime dependencies:
-- multer 2.2.0: bounded multipart/form-data parsing with memory storage.
-- pdf-parse 2.4.5: ESM-compatible, page-aware PDF text extraction on Node.js 24.
-
-Direct development dependencies:
-- @types/multer 2.2.0: Multer and Express upload type declarations.
-- pdf-lib 1.17.1: deterministic, self-generated PDF fixtures for automated tests.
-
-These versions agree with package.json and package-lock.json. No alternative parser was needed.
-
-5. INSTALLATION COMMANDS
-
-Fresh clone:
+4. INSTALLATION
 
   npm ci
 
-Commands used to add Step 2 packages:
+Install Ollama separately using its official installer, then pull the free local model manually:
 
-  npm install multer pdf-parse
-  npm install --save-dev @types/multer pdf-lib
+  ollama pull embeddinggemma
 
-Run PowerShell commands separately; no credentials are required for package installation.
+Application code never downloads a model automatically.
 
-6. ENVIRONMENT VARIABLES
+5. ENVIRONMENT VARIABLES
 
-- NODE_ENV: optional; development, test, or production. Safe example: development.
-- PORT: optional; integer 1-65535. Safe example: 3000.
-- LOG_LEVEL: optional Pino level. Safe example: info.
-- MONGODB_URI: optional in development/tests, required in production and for live document endpoints. Safe example: leave empty.
-- MONGODB_DB_NAME: optional. Safe example: enterprise_multi_agent_rag.
-- MAX_UPLOAD_SIZE_MB: optional integer 1-100. Safe example: 10.
-- CHUNK_SIZE_CHARS: optional positive integer. Safe example: 1800.
-- CHUNK_OVERLAP_CHARS: optional non-negative integer smaller than chunk size. Safe example: 250.
+- NODE_ENV=development
+- PORT=3000
+- LOG_LEVEL=info
+- MONGODB_URI= (optional for tests; required for live persistence/retrieval)
+- MONGODB_DB_NAME=enterprise_multi_agent_rag
+- MAX_UPLOAD_SIZE_MB=10
+- CHUNK_SIZE_CHARS=1800
+- CHUNK_OVERLAP_CHARS=250
+- EMBEDDING_PROVIDER=ollama
+- OLLAMA_BASE_URL=http://localhost:11434
+- OLLAMA_EMBEDDING_MODEL=embeddinggemma
+- OLLAMA_REQUEST_TIMEOUT_MS=60000
+- EMBEDDING_BATCH_SIZE=20
+- EMBEDDING_MAX_RETRIES=2
+- RETRIEVAL_TOP_K=5
+- RETRIEVAL_MAX_TOP_K=20
+- MONGODB_VECTOR_INDEX=chunks_vector_index
 
-Never put a real MongoDB URI or password in tracked files.
+Do not add OPENAI_API_KEY. OpenAI is an optional future Step 6 adapter only.
+
+6. OLLAMA REQUIREMENTS
+
+- Ollama runs locally at http://localhost:11434 by default.
+- Embeddings use POST /api/embed.
+- No API key or per-request fee is required.
+- Document data is not sent to a paid embedding provider.
+- Verify with `ollama --version` and `ollama list`.
+- Install the model manually with `ollama pull embeddinggemma`.
+- Normal server startup does not check, pull, or invoke a model.
 
 7. MONGODB REQUIREMENTS
+
+MongoDB Atlas Free is the intended optional live environment. Account creation, database-user setup, and network access remain manual. Tests use an in-memory repository and are not proof of live Atlas Vector Search.
 
 Collections:
 - documents
 - chunks
 
-Indexes:
+Standard indexes:
 - documents unique { tenantId: 1, checksumSha256: 1 }
 - documents { tenantId: 1, createdAt: -1 }
 - documents { tenantId: 1, status: 1, createdAt: -1 }
 - chunks unique { documentId: 1, chunkIndex: 1 }
 - chunks { tenantId: 1, documentId: 1 }
 
-The live repository uses MongoDB transactions for ingestion completion and document/chunk deletion. Use MongoDB Atlas or another replica-set/sharded deployment that supports transactions. MongoDB Atlas is required for live endpoint testing. Automated tests inject an in-memory repository and do not need Atlas.
+Vector Search setup is explicit. The configured chunks search index uses `embedding` with cosine similarity and filter fields `tenantId` and `documentId`. The command verifies dimensions and never deletes or replaces an incompatible index automatically.
 
 8. DEVELOPMENT COMMANDS
 
@@ -100,48 +108,65 @@ The live repository uses MongoDB transactions for ingestion completion and docum
   npm run build
   npm start
 
-9. MANUAL API VERIFICATION
+9. EMBEDDING BACKFILL
 
-The x-tenant-id header is required on every document endpoint. It scopes records but is not authentication.
+Backfill is explicit and never runs during server startup:
+
+  npm run embeddings:backfill -- --tenant demo-tenant
+  npm run embeddings:backfill -- --tenant demo-tenant --document <document-id>
+  npm run embeddings:backfill -- --tenant demo-tenant --batch-size 10
+  npm run embeddings:backfill -- --tenant demo-tenant --dry-run
+  npm run embeddings:backfill -- --tenant demo-tenant --force
+
+Dry-run performs no embedding call or update. Force re-embeds otherwise compatible chunks.
+
+10. VECTOR INDEX AND RETRIEVAL
+
+Explicit index setup:
+
+  npm run vector:index
+  npm run vector:index -- --dimensions <verified-dimensions>
+
+Retrieval CLI:
+
+  npm run retrieval:query -- --tenant demo-tenant --query "annual leave policy"
+  npm run retrieval:query -- --tenant demo-tenant --query "annual leave policy" --top-k 3 --document <document-id>
+
+11. MANUAL API VERIFICATION
+
+All document and retrieval endpoints require x-tenant-id.
 
 Upload:
 
   curl.exe -i -X POST "http://localhost:3000/api/v1/documents" -H "x-tenant-id: demo-tenant" -F "file=@C:\path\document.txt;type=text/plain"
 
-List:
+Search evidence:
 
-  curl.exe -i "http://localhost:3000/api/v1/documents?page=1&limit=20" -H "x-tenant-id: demo-tenant"
+  curl.exe -i -X POST "http://localhost:3000/api/v1/retrieval/search" -H "Content-Type: application/json" -H "x-tenant-id: demo-tenant" --data "{\"query\":\"annual leave policy\",\"topK\":5,\"documentIds\":[]}"
 
-Read status/metadata:
+The response contains evidence chunks and scores, never embeddings or a generated answer.
 
-  curl.exe -i "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+12. SECURITY NOTES
 
-Delete:
+- Never commit .env, MongoDB credentials, raw uploads, exported vectors, or private documents.
+- Never log complete vectors or full chunk text.
+- Ollama model downloads are manual.
+- Embedding backfill and vector-index setup are explicit.
+- Retrieval is always tenant-scoped.
+- x-tenant-id is scoping, not authentication.
 
-  curl.exe -i -X DELETE "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+13. TROUBLESHOOTING
 
-10. SECURITY NOTES
+- Ollama command missing: install Ollama system software manually.
+- Model missing: run `ollama pull embeddinggemma`.
+- Ollama unavailable: confirm the local service and OLLAMA_BASE_URL.
+- Embedding timeout: check local model availability and OLLAMA_REQUEST_TIMEOUT_MS.
+- MongoDB not configured: set a local ignored MONGODB_URI for live operations.
+- Atlas Vector Search unavailable: confirm the Atlas Free deployment supports the feature and create the index explicitly.
+- Incompatible index: inspect dimensions/configuration; the application will not replace it automatically.
+- Empty retrieval: backfill chunks, verify the index is ready, and confirm tenant/document scope.
 
-- Never commit .env.
-- Never commit MongoDB credentials.
-- Uploaded files are untrusted.
-- Raw uploaded buffers must not be logged.
-- Extracted full document text must not be written to normal logs.
-- x-tenant-id is tenant scope only; authentication and authorization are Step 6 work.
-
-11. TROUBLESHOOTING
-
-- Node engine mismatch: install and select Node.js 24.x LTS, then run npm ci again.
-- MongoDB not configured: set MONGODB_URI locally; /ready and document endpoints return HTTP 503 without it.
-- MongoDB disconnected: confirm Atlas network access, credentials, cluster status, and database name without logging the URI.
-- Unsupported file type: upload only .pdf/application/pdf or .txt/text/plain.
-- File too large: keep the file within MAX_UPLOAD_SIZE_MB, default 10 MB.
-- Duplicate document: the same SHA-256 bytes already exist for that tenant; use the returned existing document ID.
-- PDF with no extractable text: scanned/image-only PDFs require OCR, which is not part of Step 2.
-
-12. CLEAN REINSTALL
-
-From the repository root in PowerShell:
+14. CLEAN REINSTALL
 
   Remove-Item -Recurse -Force .\node_modules
   npm ci
@@ -149,3 +174,13 @@ From the repository root in PowerShell:
   npm run lint
   npm test
   npm run build
+
+15. ROADMAP
+
+1. TypeScript API foundation: complete.
+2. Document ingestion: complete.
+3. Local embeddings and MongoDB vector retrieval: complete.
+4. Single-agent RAG using a local Ollama chat model.
+5. Multi-agent LangGraph workflow using local models.
+6. Security, authentication, reliability, and optional provider adapters such as OpenAI.
+7. Evaluation, deployment options, and interview presentation.
