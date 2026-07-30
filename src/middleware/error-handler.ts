@@ -47,6 +47,7 @@ export const errorHandlerMiddleware: ErrorRequestHandler = (error, request, resp
       message: string;
       requestId: string;
       stack?: string;
+      details?: Readonly<Record<string, unknown>>;
     };
   } = {
     error: {
@@ -55,6 +56,10 @@ export const errorHandlerMiddleware: ErrorRequestHandler = (error, request, resp
       requestId: request.requestId
     }
   };
+
+  if (appError.expose && appError.details) {
+    body.error.details = appError.details;
+  }
 
   if (!isProduction && appError.expose && appError.stack) {
     body.error.stack = appError.stack;

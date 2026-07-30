@@ -5,16 +5,37 @@ import { errorHandlerMiddleware } from "./middleware/error-handler.js";
 import { notFoundMiddleware } from "./middleware/not-found.js";
 import { requestIdMiddleware } from "./middleware/request-id.js";
 import { healthRouter } from "./routes/health.routes.js";
+import type { DocumentRepository } from "./documents/document.repository.js";
+import { MongoDocumentRepository } from "./documents/mongo-document.repository.js";
+import { DocumentService } from "./documents/document.service.js";
+import { DocumentController } from "./documents/document.controller.js";
+import { createDocumentRouter } from "./documents/document.routes.js";
+import type { DocumentParserRegistry } from "./ingestion/document-parser.js";
 
-export const app = express();
+export interface CreateAppOptions {
+  documentRepository?: DocumentRepository;
+  documentParserRegistry?: DocumentParserRegistry;
+}
 
-app.disable("x-powered-by");
+export function createApp(options: CreateAppOptions = {}): express.Express {
+  const application = express();
+  const repository = options.documentRepository ?? new MongoDocumentRepository();
+  const service = new DocumentService(repository, options.documentParserRegistry);
+  const controller = new DocumentController(service);
 
-app.use(express.json({ limit: "1mb" }));
-app.use(requestIdMiddleware);
-app.use(httpLogger);
+  application.disable("x-powered-by");
 
-app.use(healthRouter);
+  application.use(express.json({ limit: "1mb" }));
+  application.use(requestIdMiddleware);
+  application.use(httpLogger);
 
-app.use(notFoundMiddleware);
-app.use(errorHandlerMiddleware);
+  application.use(healthRouter);
+  application.use(createDocumentRouter(controller));
+
+  application.use(notFoundMiddleware);
+  application.use(errorHandlerMiddleware);
+
+  return application;
+}
+
+export const app = createApp();

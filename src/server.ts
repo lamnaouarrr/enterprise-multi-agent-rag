@@ -4,6 +4,7 @@ import { app } from "./app.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { connectMongo, disconnectMongo, isMongoConfigured } from "./db/mongo.js";
+import { initializeDocumentIndexes } from "./db/indexes.js";
 
 let isShuttingDown = false;
 
@@ -11,7 +12,11 @@ const server = http.createServer(app);
 
 async function start(): Promise<void> {
   if (isMongoConfigured()) {
-    await connectMongo();
+    const database = await connectMongo();
+    if (database) {
+      await initializeDocumentIndexes(database);
+      logger.info("MongoDB document indexes initialized");
+    }
   } else {
     logger.warn("MongoDB is not configured; readiness will report not_ready");
   }

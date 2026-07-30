@@ -37,6 +37,8 @@ The current directory and Git root must resolve to the required repository path.
 - Do not put business logic directly in route handlers.
 - Do not connect to external dependencies during module import.
 - Implement only the requested roadmap step.
+- Step 2 document routes must remain layered through controllers, services, parsers/chunkers, and the repository interface.
+- Keep tests independent of live MongoDB by injecting an in-memory or mocked repository.
 
 ## Coding conventions
 
@@ -53,6 +55,22 @@ The current directory and Git root must resolve to the required repository path.
 - Keep `.env.example` limited to safe placeholder values.
 - Redact sensitive headers and avoid logging full connection strings.
 - Do not expose stack traces, environment variables, credentials, internal file paths, or connection strings in production responses.
+- Treat uploaded files as untrusted and process uploads in memory within configured size/count limits.
+- Never log raw upload buffers or complete extracted document text.
+- Every document read, list, mutation, duplicate check, and chunk operation must be tenant-scoped.
+- The `x-tenant-id` header is not authentication; real authorization remains Step 6 work.
+
+## Document ingestion invariants
+
+- Step 2 is complete: PDF and strict UTF-8 text ingestion, checksums, deterministic chunking, MongoDB persistence, listing, metadata lookup, and deletion are implemented.
+- PDF chunks must never cross page boundaries.
+- Chunking must be deterministic, use overlap smaller than chunk size, remove empty chunks, and always advance.
+- Text chunks should preserve line metadata; PDF chunks must preserve one-based page numbers.
+- Raw uploaded files must not be persisted to local storage.
+- `documents` and `chunks` are separate MongoDB collections.
+- Keep the tenant/checksum and document/chunk unique indexes plus tenant listing indexes.
+- Cross-collection completion and deletion must remain transactionally consistent.
+- Do not add embeddings or vector-search fields until Step 3 is explicitly requested.
 
 ## Testing expectations
 
@@ -77,4 +95,4 @@ npm run build
 6. Security and reliability.
 7. Evaluation, deployment, and presentation.
 
-Future agents must implement only the step explicitly requested by the user.
+Future agents must implement only the step explicitly requested by the user. Steps 3-7 must not be implemented unless the user explicitly requests the corresponding step.

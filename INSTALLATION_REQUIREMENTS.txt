@@ -1,0 +1,151 @@
+1. PROJECT
+
+Repository name: enterprise-multi-agent-rag
+Purpose: Interview-quality enterprise document ingestion and, in later roadmap steps, evidence-grounded multi-agent RAG.
+Current completed roadmap step: Step 2 - Document ingestion.
+
+2. REQUIRED SOFTWARE
+
+- Windows 10 or Windows 11.
+- Node.js 24.x LTS.
+- The npm version bundled with Node.js 24.
+- Git.
+- A MongoDB Atlas account and cluster for live persistence.
+- Automated tests must not require a live MongoDB instance.
+- No global npm packages are required.
+- Python, Java, C++, and native build tools are not required by the directly used project packages.
+
+3. EXISTING STEP 1 PACKAGES
+
+Direct runtime dependencies:
+- dotenv 17.4.2: loads local environment variables.
+- express 5.2.1: HTTP application framework.
+- mongodb 7.5.0: official MongoDB Node.js driver.
+- pino 10.3.1: structured JSON logging.
+- pino-http 11.0.0: request logging with request IDs.
+- zod 4.4.3: environment and external-input validation.
+
+Direct development dependencies:
+- @eslint/js 10.0.1: ESLint recommended JavaScript rules.
+- @types/express 5.0.6: Express TypeScript declarations.
+- @types/node 26.1.2: Node.js TypeScript declarations.
+- @types/supertest 7.2.1: Supertest TypeScript declarations.
+- eslint 10.8.0: lint runner.
+- globals 17.8.0: runtime globals for ESLint.
+- supertest 7.2.2: HTTP integration testing without a real listener.
+- tsx 4.23.1: TypeScript development runner.
+- typescript 6.0.3: strict TypeScript compiler.
+- typescript-eslint 8.65.0: typed TypeScript lint rules.
+- vitest 4.1.10: test runner.
+
+4. STEP 2 PACKAGES
+
+Direct runtime dependencies:
+- multer 2.2.0: bounded multipart/form-data parsing with memory storage.
+- pdf-parse 2.4.5: ESM-compatible, page-aware PDF text extraction on Node.js 24.
+
+Direct development dependencies:
+- @types/multer 2.2.0: Multer and Express upload type declarations.
+- pdf-lib 1.17.1: deterministic, self-generated PDF fixtures for automated tests.
+
+These versions agree with package.json and package-lock.json. No alternative parser was needed.
+
+5. INSTALLATION COMMANDS
+
+Fresh clone:
+
+  npm ci
+
+Commands used to add Step 2 packages:
+
+  npm install multer pdf-parse
+  npm install --save-dev @types/multer pdf-lib
+
+Run PowerShell commands separately; no credentials are required for package installation.
+
+6. ENVIRONMENT VARIABLES
+
+- NODE_ENV: optional; development, test, or production. Safe example: development.
+- PORT: optional; integer 1-65535. Safe example: 3000.
+- LOG_LEVEL: optional Pino level. Safe example: info.
+- MONGODB_URI: optional in development/tests, required in production and for live document endpoints. Safe example: leave empty.
+- MONGODB_DB_NAME: optional. Safe example: enterprise_multi_agent_rag.
+- MAX_UPLOAD_SIZE_MB: optional integer 1-100. Safe example: 10.
+- CHUNK_SIZE_CHARS: optional positive integer. Safe example: 1800.
+- CHUNK_OVERLAP_CHARS: optional non-negative integer smaller than chunk size. Safe example: 250.
+
+Never put a real MongoDB URI or password in tracked files.
+
+7. MONGODB REQUIREMENTS
+
+Collections:
+- documents
+- chunks
+
+Indexes:
+- documents unique { tenantId: 1, checksumSha256: 1 }
+- documents { tenantId: 1, createdAt: -1 }
+- documents { tenantId: 1, status: 1, createdAt: -1 }
+- chunks unique { documentId: 1, chunkIndex: 1 }
+- chunks { tenantId: 1, documentId: 1 }
+
+The live repository uses MongoDB transactions for ingestion completion and document/chunk deletion. Use MongoDB Atlas or another replica-set/sharded deployment that supports transactions. MongoDB Atlas is required for live endpoint testing. Automated tests inject an in-memory repository and do not need Atlas.
+
+8. DEVELOPMENT COMMANDS
+
+  npm run dev
+  npm run typecheck
+  npm run lint
+  npm test
+  npm run build
+  npm start
+
+9. MANUAL API VERIFICATION
+
+The x-tenant-id header is required on every document endpoint. It scopes records but is not authentication.
+
+Upload:
+
+  curl.exe -i -X POST "http://localhost:3000/api/v1/documents" -H "x-tenant-id: demo-tenant" -F "file=@C:\path\document.txt;type=text/plain"
+
+List:
+
+  curl.exe -i "http://localhost:3000/api/v1/documents?page=1&limit=20" -H "x-tenant-id: demo-tenant"
+
+Read status/metadata:
+
+  curl.exe -i "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+
+Delete:
+
+  curl.exe -i -X DELETE "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+
+10. SECURITY NOTES
+
+- Never commit .env.
+- Never commit MongoDB credentials.
+- Uploaded files are untrusted.
+- Raw uploaded buffers must not be logged.
+- Extracted full document text must not be written to normal logs.
+- x-tenant-id is tenant scope only; authentication and authorization are Step 6 work.
+
+11. TROUBLESHOOTING
+
+- Node engine mismatch: install and select Node.js 24.x LTS, then run npm ci again.
+- MongoDB not configured: set MONGODB_URI locally; /ready and document endpoints return HTTP 503 without it.
+- MongoDB disconnected: confirm Atlas network access, credentials, cluster status, and database name without logging the URI.
+- Unsupported file type: upload only .pdf/application/pdf or .txt/text/plain.
+- File too large: keep the file within MAX_UPLOAD_SIZE_MB, default 10 MB.
+- Duplicate document: the same SHA-256 bytes already exist for that tenant; use the returned existing document ID.
+- PDF with no extractable text: scanned/image-only PDFs require OCR, which is not part of Step 2.
+
+12. CLEAN REINSTALL
+
+From the repository root in PowerShell:
+
+  Remove-Item -Recurse -Force .\node_modules
+  npm ci
+  npm run typecheck
+  npm run lint
+  npm test
+  npm run build

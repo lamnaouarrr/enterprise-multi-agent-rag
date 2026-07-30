@@ -1,0 +1,283 @@
+import {
+  MongoServerError,
+  ObjectId,
+  type Collection,
+  type Db,
+  type Filter,
+  type WithId
+} from "mongodb";
+
+import { getMongoDatabase } from "../db/mongo.js";
+import type { SupportedMimeType } from "../ingestion/file-validation.js";
+import {
+  DuplicateDocumentError,
+  RepositoryUnavailableError,
+  type DocumentRepository
+} from "./document.repository.js";
+import type {
+  ChunkRecordInput,
+  CompleteDocumentInput,
+  CreateDocumentInput,
+  DocumentRecord,
+  DocumentStatus,
+  ListDocumentsQuery,
+  PaginatedDocuments
+} from "./document.types.js";
+
+interface MongoDocument {
+  tenantId: string;
+  originalName: string;
+  mimeType: SupportedMimeType;
+  sizeBytes: number;
+  checksumSha256: string;
+  status: DocumentStatus;
+  pageCount: number;
+  chunkCount: number;
+  extractedCharacterCount: number;
+  failureCode?: string;
+  failureMessage?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface MongoChunk {
+  tenantId: string;
+  documentId: ObjectId;
+  text: string;
+  chunkIndex: number;
+  pageNumber: number | null;
+  lineStart?: number;
+  lineEnd?: number;
+  characterStart?: number;
+  characterEnd?: number;
+  source: {
+    fileName: string;
+    mimeType: SupportedMimeType;
+  };
+  createdAt: Date;
+}
+
+function toDocumentRecord(record: WithId<MongoDocument>): DocumentRecord {
+  return {
+    id: record._id.toHexString(),
+    tenantId: record.tenantId,
+    originalName: record.originalName,
+    mimeType: record.mimeType,
+    sizeBytes: record.sizeBytes,
+    checksumSha256: record.checksumSha256,
+    status: record.status,
+    pageCount: record.pageCount,
+    chunkCount: record.chunkCount,
+    extractedCharacterCount: record.extractedCharacterCount,
+    ...(record.failureCode ? { failureCode: record.failureCode } : {}),
+    ...(record.failureMessage ? { failureMessage: record.failureMessage } : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt
+  };
+}
+
+export class MongoDocumentRepository implements DocumentRepository {
+  private database(): Db {
+    try {
+      return getMongoDatabase();
+    } catch {
+      throw new RepositoryUnavailableError();
+    }
+  }
+
+  private documents(database: Db): Collection<MongoDocument> {
+    return database.collection<MongoDocument>("documents");
+  }
+
+  private chunks(database: Db): Collection<MongoChunk> {
+    return database.collection<MongoChunk>("chunks");
+  }
+
+  public async findByChecksum(
+    tenantId: string,
+    checksumSha256: string
+  ): Promise<DocumentRecord | null> {
+    const record = await this.documents(this.database()).findOne({ tenantId, checksumSha256 });
+    return record ? toDocumentRecord(record) : null;
+  }
+
+  public async createProcessing(input: CreateDocumentInput): Promise<DocumentRecord> {
+    const database = this.database();
+    const documents = this.documents(database);
+    const record: MongoDocument = {
+      ...input,
+      status: "processing",
+      pageCount: 0,
+      chunkCount: 0,
+      extractedCharacterCount: 0,
+      updatedAt: input.createdAt
+    };
+
+    try {
+      const result = await documents.insertOne(record);
+      return toDocumentRecord({ ...record, _id: result.insertedId });
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) {
+        const existing = await documents.findOne({
+          tenantId: input.tenantId,
+          checksumSha256: input.checksumSha256
+        });
+        throw new DuplicateDocumentError(existing?._id.toHexString());
+      }
+
+      throw error;
+    }
+  }
+
+  public async completeIngestion(
+    tenantId: string,
+    documentId: string,
+    completion: CompleteDocumentInput,
+    chunks: ChunkRecordInput[]
+  ): Promise<DocumentRecord> {
+    const database = this.database();
+    const client = database.client;
+    const session = client.startSession();
+    const objectId = new ObjectId(documentId);
+    let completed: WithId<MongoDocument> | null = null;
+
+    try {
+      await session.withTransaction(async () => {
+        const mongoChunks: MongoChunk[] = chunks.map((chunk) => ({
+          tenantId: chunk.tenantId,
+          documentId: new ObjectId(chunk.documentId),
+          text: chunk.text,
+          chunkIndex: chunk.chunkIndex,
+          pageNumber: chunk.pageNumber,
+          ...(chunk.lineStart === undefined ? {} : { lineStart: chunk.lineStart }),
+          ...(chunk.lineEnd === undefined ? {} : { lineEnd: chunk.lineEnd }),
+          ...(chunk.characterStart === undefined
+            ? {}
+            : { characterStart: chunk.characterStart }),
+          ...(chunk.characterEnd === undefined ? {} : { characterEnd: chunk.characterEnd }),
+          source: chunk.source,
+          createdAt: chunk.createdAt
+        }));
+
+        await this.chunks(database).insertMany(mongoChunks, { session, ordered: true });
+        completed = await this.documents(database).findOneAndUpdate(
+          { _id: objectId, tenantId, status: "processing" },
+          {
+            $set: {
+              ...completion,
+              status: "ready"
+            },
+            $unset: {
+              failureCode: "",
+              failureMessage: ""
+            }
+          },
+          { session, returnDocument: "after" }
+        );
+
+        if (!completed) {
+          throw new Error("Processing document was not found");
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!completed) {
+      throw new Error("Document ingestion transaction did not complete");
+    }
+
+    return toDocumentRecord(completed);
+  }
+
+  public async markFailed(
+    tenantId: string,
+    documentId: string,
+    failureCode: string,
+    failureMessage: string,
+    updatedAt: Date
+  ): Promise<void> {
+    const database = this.database();
+    const objectId = new ObjectId(documentId);
+
+    await this.chunks(database).deleteMany({ tenantId, documentId: objectId });
+    await this.documents(database).updateOne(
+      { _id: objectId, tenantId },
+      {
+        $set: {
+          status: "failed",
+          failureCode,
+          failureMessage,
+          chunkCount: 0,
+          updatedAt
+        }
+      }
+    );
+  }
+
+  public async list(query: ListDocumentsQuery): Promise<PaginatedDocuments> {
+    const documents = this.documents(this.database());
+    const filter: Filter<MongoDocument> = {
+      tenantId: query.tenantId,
+      ...(query.status ? { status: query.status } : {})
+    };
+    const [records, totalItems] = await Promise.all([
+      documents
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((query.page - 1) * query.limit)
+        .limit(query.limit)
+        .toArray(),
+      documents.countDocuments(filter)
+    ]);
+
+    return {
+      documents: records.map(toDocumentRecord),
+      totalItems
+    };
+  }
+
+  public async findById(tenantId: string, documentId: string): Promise<DocumentRecord | null> {
+    const record = await this.documents(this.database()).findOne({
+      _id: new ObjectId(documentId),
+      tenantId
+    });
+    return record ? toDocumentRecord(record) : null;
+  }
+
+  public async delete(tenantId: string, documentId: string): Promise<boolean> {
+    const database = this.database();
+    const session = database.client.startSession();
+    const objectId = new ObjectId(documentId);
+    let deleted = false;
+
+    try {
+      await session.withTransaction(async () => {
+        const existing = await this.documents(database).findOne(
+          { _id: objectId, tenantId },
+          { session, projection: { _id: 1 } }
+        );
+
+        if (!existing) {
+          return;
+        }
+
+        await this.chunks(database).deleteMany({ tenantId, documentId: objectId }, { session });
+        const result = await this.documents(database).deleteOne(
+          { _id: objectId, tenantId },
+          { session }
+        );
+
+        if (result.deletedCount !== 1) {
+          throw new Error("Document deletion did not complete");
+        }
+
+        deleted = true;
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    return deleted;
+  }
+}

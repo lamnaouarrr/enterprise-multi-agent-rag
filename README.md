@@ -4,61 +4,112 @@ Enterprise multi-agent RAG assistant built with TypeScript, Node.js, OpenAI, Lan
 
 ## Project purpose
 
-This repository is being built as an interview-quality enterprise Retrieval-Augmented Generation application. The final product will let users upload enterprise documents, ingest and embed document contents, retrieve relevant evidence, and answer questions through a controlled multi-agent workflow.
+This interview-quality backend will ingest enterprise documents, retrieve evidence, and answer questions through a controlled multi-agent workflow. Steps 1 and 2 are complete: the current application provides the TypeScript API foundation and document ingestion. OpenAI, embeddings, vector search, RAG generation, LangChain, LangGraph, and agents are intentionally not implemented yet.
 
-Step 1 is intentionally limited to the TypeScript API foundation. It does not include OpenAI calls, LangChain, LangGraph, document parsing, embeddings, vector search, RAG generation, or agents yet.
+Detailed software, package, environment, MongoDB, and clean-install requirements are in [INSTALLATION_REQUIREMENTS.txt](INSTALLATION_REQUIREMENTS.txt).
 
-## Architecture summary
+## Architecture
 
-- `src/app.ts` creates the Express application without opening a network port so integration tests can import it directly.
-- `src/server.ts` owns network startup and graceful shutdown.
-- `src/config` validates environment variables and configures structured JSON logging.
-- `src/db` owns MongoDB connection lifecycle and readiness state.
-- `src/middleware` owns request IDs, not-found handling, and centralized error responses.
-- `src/routes` owns HTTP route definitions.
-- `tests` contains Vitest and Supertest integration tests that do not require a real MongoDB deployment.
+- `src/app.ts` creates an Express application without opening a port and accepts injected test dependencies.
+- `src/server.ts` owns startup, index initialization, and graceful shutdown.
+- `src/config` validates environment variables and configures redacted JSON logging.
+- `src/db` owns the MongoDB lifecycle and idempotent collection indexes.
+- `src/documents` contains schemas, controllers, services, the repository contract, and MongoDB persistence.
+- `src/ingestion` contains file validation, SHA-256 hashing, parsers, and deterministic chunking.
+- `src/middleware` handles request IDs, tenant scope, in-memory multipart uploads, and errors.
+- `tests` uses Vitest, Supertest, generated PDF fixtures, and an in-memory document repository.
 
 ## Roadmap
 
-1. TypeScript API foundation.
-2. Document ingestion.
-3. Embeddings and retrieval.
+1. TypeScript API foundation: complete.
+2. Document ingestion: complete.
+3. Embeddings and vector retrieval.
 4. Single-agent RAG baseline.
 5. Multi-agent LangGraph workflow.
 6. Security and reliability.
-7. Evaluation, deployment, and presentation.
+7. Evaluation, deployment, and interview presentation.
 
-## Current implementation status
+## Supported ingestion
 
-Completed: Step 1 foundation.
+- One `.pdf` (`application/pdf`) or UTF-8 `.txt` (`text/plain`) file per request.
+- In-memory processing only; uploaded raw files are never written to local storage.
+- Default upload limit: 10 MB.
+- PDF signature checks and page-preserving extraction.
+- Strict UTF-8 decoding and line metadata for text files.
+- Deterministic character chunks, default size 1,800 with 250-character overlap.
+- SHA-256 duplicate detection scoped by tenant.
+- Separate MongoDB `documents` and `chunks` collections.
 
-Not yet implemented: document upload, ingestion, embeddings, MongoDB Atlas Vector Search, OpenAI calls, LangChain, LangGraph, conversations, RAG generation, and multi-agent orchestration.
+Image-only scanned PDFs have no extractable text and are rejected. OCR is a future enhancement. Step 2 does not generate embeddings or create a vector-search index.
 
-## Prerequisites
+## Prerequisites and installation
 
-- Node.js 24 LTS.
-- npm.
-- MongoDB Atlas connection details for readiness in configured environments.
-
-## Installation
+- Node.js 24 LTS and its bundled npm.
+- Git.
+- MongoDB Atlas for live document persistence.
 
 ```powershell
-npm install
+npm ci
 ```
 
-## Environment configuration
+Development used the existing repository at:
 
-Copy `.env.example` values into your local environment manager or a local `.env` file if needed. Never commit real secrets.
+```text
+C:\Users\ayoub\Desktop\ai-dev-project\enterprise-multi-agent-rag
+```
 
-Required and supported variables:
+## Environment
 
-- `NODE_ENV`: `development`, `test`, or `production`.
-- `PORT`: HTTP port, default `3000`.
-- `LOG_LEVEL`: Pino log level.
-- `MONGODB_URI`: optional for local scaffolding and tests; required in production.
-- `MONGODB_DB_NAME`: MongoDB database name.
+Use `.env.example` as a safe template. A local `.env` may be created for development but must never be committed.
 
-## Development commands
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | `development`, `test`, or `production` |
+| `PORT` | `3000` | HTTP listener port |
+| `LOG_LEVEL` | `info` | Pino log level |
+| `MONGODB_URI` | empty | Atlas URI; required in production and for document API persistence |
+| `MONGODB_DB_NAME` | `enterprise_multi_agent_rag` | Database name |
+| `MAX_UPLOAD_SIZE_MB` | `10` | In-memory upload limit, 1-100 MB |
+| `CHUNK_SIZE_CHARS` | `1800` | Maximum character target per chunk |
+| `CHUNK_OVERLAP_CHARS` | `250` | Character overlap; must be smaller than chunk size |
+
+At startup, a configured MongoDB connection is established and the required indexes are created idempotently. Atlas deployments support the transactions used to keep document/chunk completion and deletion consistent.
+
+## API
+
+`GET /health` reports process health. `GET /ready` reports dependency readiness and returns HTTP 503 with `mongodb: "not_configured"` or `"disconnected"` when Atlas cannot serve document operations.
+
+Every document endpoint requires `x-tenant-id`. This scopes data but is not authentication; authentication and authorization belong to Step 6.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| `POST` | `/api/v1/documents` | Upload field `file`; HTTP 201 when ready |
+| `GET` | `/api/v1/documents?page=1&limit=20&status=ready` | Tenant-scoped metadata list |
+| `GET` | `/api/v1/documents/:documentId` | Tenant-scoped status and metadata |
+| `DELETE` | `/api/v1/documents/:documentId` | Delete document and chunks; HTTP 204 |
+
+```powershell
+curl.exe -i -X POST "http://localhost:3000/api/v1/documents" -H "x-tenant-id: demo-tenant" -F "file=@C:\path\employee-handbook.pdf;type=application/pdf"
+curl.exe -i "http://localhost:3000/api/v1/documents?page=1&limit=20" -H "x-tenant-id: demo-tenant"
+curl.exe -i "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+curl.exe -i -X DELETE "http://localhost:3000/api/v1/documents/<document-id>" -H "x-tenant-id: demo-tenant"
+```
+
+## Data and lifecycle
+
+The `documents` collection stores metadata, checksum, processing status, counts, and sanitized failure information. The `chunks` collection stores chunk text, order, page or line metadata, source metadata, and character ranges. API metadata responses never include chunk text.
+
+Ingestion validates tenant and upload metadata, checks file content, hashes the original bytes, checks same-tenant duplicates, inserts a `processing` document, parses and chunks it, inserts chunks transactionally, and marks the document `ready`. Controlled failures mark the document `failed` and remove partial chunks. Deletion removes chunks and the owning document in one transaction.
+
+Required indexes:
+
+- `documents`: unique `{ tenantId: 1, checksumSha256: 1 }`
+- `documents`: `{ tenantId: 1, createdAt: -1 }`
+- `documents`: `{ tenantId: 1, status: 1, createdAt: -1 }`
+- `chunks`: unique `{ documentId: 1, chunkIndex: 1 }`
+- `chunks`: `{ tenantId: 1, documentId: 1 }`
+
+## Development and testing
 
 ```powershell
 npm run dev
@@ -69,51 +120,12 @@ npm run build
 npm start
 ```
 
-`npm start` runs compiled output from `dist/server.js`.
-
-## Available endpoints
-
-### `GET /health`
-
-Returns HTTP 200 when the Node.js process and Express application are alive.
-
-### `GET /ready`
-
-Returns HTTP 200 only when required dependencies are ready. During Step 1, if `MONGODB_URI` is not configured, readiness safely returns HTTP 503 with:
-
-```json
-{
-  "status": "not_ready",
-  "checks": {
-    "mongodb": "not_configured"
-  }
-}
-```
-
-## Health versus readiness
-
-Health answers whether the process can serve basic HTTP traffic. Readiness answers whether dependencies required for real application work are available. A service can be healthy while not ready.
+The default test suite requires no MongoDB URI, network access, OpenAI, LangChain, or LangGraph. It generates its own PDFs and uses an injected in-memory repository. For an optional Atlas smoke test, configure `MONGODB_URI` and `MONGODB_DB_NAME` locally, start the application, confirm `/ready`, then use the `curl.exe` examples above.
 
 ## Security
 
-Secrets must never be committed. Keep real API keys, database credentials, deployment URLs, and connection strings out of tracked files. `.env` files, logs, build output, coverage output, temporary files, and uploads are ignored by Git.
-
-## Repository path
-
-Development for this step was performed in:
-
-```text
-C:\Users\ayoub\Desktop\ai-dev-project\enterprise-multi-agent-rag
-```
-
-## Testing
-
-```powershell
-npm test
-```
-
-The test suite covers health, readiness without MongoDB, request IDs, not-found behavior, and centralized error responses. Tests import the Express app without starting a real network listener and do not require a MongoDB service.
+Never commit `.env`, MongoDB credentials, raw uploads, or private documents. Uploaded files are untrusted. The application checks extension, MIME type, PDF signatures, UTF-8 validity, binary characteristics, file count, and size. Raw buffers and full extracted text are not written to normal logs. The tenant header is only a scoping mechanism until Step 6 adds real authorization.
 
 ## Next step
 
-Step 2 is document ingestion: multipart upload, file validation, checksum-based duplicate detection, text extraction, page-preserving chunking, persistence, statuses, listing, status, and deletion endpoints.
+Step 3 is embeddings and vector retrieval: OpenAI embedding generation, batching, MongoDB Atlas Vector Search, metadata filtering, retrieval deduplication, source metadata, and a retrieval test command.
