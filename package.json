@@ -1,0 +1,52 @@
+{
+  "name": "enterprise-multi-agent-rag",
+  "version": "1.0.0",
+  "description": "Enterprise multi-agent RAG assistant built with TypeScript, Node.js, OpenAI, LangGraph, LangChain, and MongoDB Atlas Vector Search.",
+  "main": "dist/server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lamnaouarrr/enterprise-multi-agent-rag.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/lamnaouarrr/enterprise-multi-agent-rag/issues"
+  },
+  "homepage": "https://github.com/lamnaouarrr/enterprise-multi-agent-rag#readme",
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=10"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mongodb": "^7.5.0",
+    "pino": "^10.3.1",
+    "pino-http": "^11.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.1.2",
+    "@types/supertest": "^7.2.1",
+    "eslint": "^10.8.0",
+    "globals": "^17.8.0",
+    "supertest": "^7.2.2",
+    "tsx": "^4.23.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.65.0",
+    "vitest": "^4.1.10"
+  }
+}
