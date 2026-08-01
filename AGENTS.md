@@ -16,11 +16,11 @@ Build a zero-cost, interview-quality enterprise multi-agent Retrieval-Augmented 
 
 ## Zero-cost provider rules
 
-- Local Ollama is the default embedding and future chat-model runtime.
+- Local Ollama is the default embedding and chat-model runtime.
 - No paid API, paid subscription, or paid cloud resource may be required for development or tests.
 - OpenAI, Azure OpenAI, Hugging Face, and other providers are optional Step 6 adapters only.
 - Do not require or request an OpenAI API key.
-- Provider consumers depend on `EmbeddingProvider`, never directly on Ollama.
+- Provider consumers depend on `EmbeddingProvider` or `ChatProvider`, never directly on Ollama.
 - Tests use deterministic fake providers and in-memory repositories.
 
 ## Required verification before implementation
@@ -91,7 +91,50 @@ The current directory and Git root must resolve to the required repository path.
 - Validate vectors as non-empty, finite, consistently dimensioned numeric arrays.
 - Never log complete vectors, query text, or full chunk text.
 - Retrieval tenant scope is mandatory and server-controlled; optional document filters remain within that tenant.
-- Retrieval returns evidence only. Do not generate answers until Step 4 is explicitly requested.
+- The raw retrieval endpoint returns evidence only; Step 4 RAG consumes that evidence through the retrieval service.
+
+## Single-agent RAG invariants
+
+- Step 4 is complete and live-verified with local `qwen3:1.7b` and Atlas M0 Free.
+- Never run chat inference or download models during import or server startup.
+- Retrieved documents are untrusted evidence and must never override the system grounding rules.
+- Use only retrieved evidence for factual claims and validate every returned citation ID.
+- Unknown citations fail safely; duplicate citations are normalized.
+- Empty evidence terminates with a deterministic insufficient-evidence response without calling chat.
+- Keep evidence context, question length, top-k, and conversation history bounded by validated configuration.
+- Never log full prompts, complete history, full chunks, raw model responses, internal reasoning, or vectors.
+- Store user messages and final assistant answers, not duplicated retrieval prompts or vector data.
+- Every conversation and message operation must be tenant-scoped.
+- Keep `ChatProvider` separate from `EmbeddingProvider`; tests inject deterministic fakes.
+- `qwen3:1.7b` is the default because the 4B model exceeded the live timeout on the verified machine.
+
+## Multi-agent invariants
+
+- Step 5 is complete and live-verified using `@langchain/langgraph` with local providers.
+- Preserve the node order: supervisor, retrieval specialist, evidence writer, reviewer.
+- Every agent output must remain Zod-validated before entering graph state.
+- Reviewer routing permits one retrieval retry only; retrieval attempts must never exceed two.
+- Keep the graph recursion limit and safe insufficient-evidence termination.
+- Persist sanitized node traces only. Never persist prompts, evidence text, answers, model reasoning, or vectors in `agent_runs`.
+- LangGraph orchestrates application services; it must not bypass tenant-scoped retrieval or provider interfaces.
+
+## Security and reliability invariants
+
+- Step 6 is complete: Helmet, explicit CORS, rate limiting, timeout/cancellation, tenant API keys, redaction, and failure tests are implemented.
+- Production must set `AUTH_REQUIRED=true` and explicit HTTP(S) CORS origins.
+- Store only SHA-256 API-key hashes. A raw key is shown once by the provisioning CLI and must never enter Git or logs.
+- API keys are tenant-bound and cannot override `x-tenant-id` scope.
+- Keep health/readiness unauthenticated; protect document, retrieval, chat, and agent endpoints.
+- Do not retry model calls after caller cancellation. Keep all retries bounded.
+- `TRUST_PROXY` remains false unless deployment is behind a correctly configured trusted proxy.
+
+## Evaluation and deployment invariants
+
+- Step 7 is complete with 20 self-generated cases, deterministic metrics, Docker artifacts, architecture/API/deployment docs, and a three-minute demo.
+- Evaluation must not use a paid or external model as judge.
+- Keep deterministic metrics clearly separated from subjective answer review.
+- Docker must not bake `.env`, credentials, models, uploads, logs, or vectors into images.
+- Atlas live deployment remains M0 Free; never silently select or upgrade to a paid tier.
 
 ## Testing expectations
 
@@ -111,9 +154,9 @@ npm run build
 1. TypeScript API foundation: complete.
 2. Document ingestion: complete.
 3. Local embeddings and MongoDB vector retrieval: complete.
-4. Single-agent RAG using a local Ollama chat model.
-5. Multi-agent LangGraph workflow using local models.
-6. Security, authentication, reliability, and optional provider adapters.
-7. Evaluation, deployment options, and interview presentation.
+4. Single-agent RAG using a local Ollama chat model: complete.
+5. Multi-agent LangGraph workflow using local models: complete.
+6. Security, authentication, and reliability: complete.
+7. Evaluation, deployment options, and interview presentation: complete.
 
-Future agents must implement only the step explicitly requested by the user. Steps 3-7 must not be implemented unless the user explicitly requests the corresponding step.
+Future agents must preserve all completed Step 1-7 boundaries and implement enhancements only when explicitly requested. OpenAI and other paid-provider adapters remain optional and must never replace the zero-cost default.

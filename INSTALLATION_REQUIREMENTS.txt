@@ -1,8 +1,8 @@
 1. PROJECT
 
 Repository: enterprise-multi-agent-rag
-Purpose: Zero-cost enterprise document ingestion, local embeddings, and evidence retrieval, with later local-model RAG steps.
-Current completed roadmap step: Step 3 - Local embeddings and MongoDB vector retrieval.
+Purpose: Zero-cost enterprise ingestion, retrieval, grounded RAG, and controlled multi-agent workflows.
+Current completed roadmap step: Step 7 - Evaluation, deployment options, and interview presentation.
 No paid subscription, paid API, or paid cloud resource is required for development or automated tests.
 
 2. REQUIRED SOFTWARE
@@ -10,13 +10,14 @@ No paid subscription, paid API, or paid cloud resource is required for developme
 - Windows 10 or 11.
 - Node.js 24.x LTS and its bundled npm.
 - Git.
-- Ollama installed as local system software for live embeddings.
-- Default local model: embeddinggemma.
+- Ollama installed as local system software for live embeddings and chat.
+- Default local models: embeddinggemma and qwen3:1.7b.
 - Optional MongoDB Atlas Free account and cluster for live Vector Search.
 - No OpenAI API key is required.
 - No global npm package is required by project code.
 - Python, Java, C++, and native build tools are not required.
 - Automated tests require neither Ollama nor Atlas.
+- Docker is optional for containerized API execution and is not required for tests or local Node development.
 
 3. DIRECT PROJECT PACKAGES
 
@@ -28,6 +29,10 @@ Runtime:
 - pdf-parse 2.4.5: page-aware PDF extraction.
 - pino 10.3.1 and pino-http 11.0.0: structured redacted logging.
 - zod 4.4.3: environment, CLI, and HTTP validation.
+- @langchain/langgraph 1.4.8 and @langchain/core 1.2.4: typed Step 5 graph orchestration; no paid model adapter.
+- helmet 8.3.0: hardened HTTP response headers.
+- cors 2.8.6: explicit browser-origin allowlist.
+- express-rate-limit 8.6.1: bounded request abuse protection.
 
 Development:
 - @eslint/js 10.0.1, eslint 10.8.0, globals 17.8.0, and typescript-eslint 8.65.0: linting.
@@ -37,8 +42,9 @@ Development:
 - tsx 4.23.1: TypeScript CLI/development execution.
 - typescript 6.0.3: strict compilation.
 - vitest 4.1.10: tests.
+- @types/cors 2.8.19: CORS TypeScript declarations.
 
-Step 3 adds no npm dependency. Node.js 24 built-in fetch is used for Ollama.
+Steps 3 and 4 add no npm dependency. Step 5 adds only official LangGraph/core packages. Step 6 adds the three focused HTTP security middleware packages above. Node.js 24 built-in fetch remains the Ollama client.
 
 4. INSTALLATION
 
@@ -47,6 +53,7 @@ Step 3 adds no npm dependency. Node.js 24 built-in fetch is used for Ollama.
 Install Ollama separately using its official installer, then pull the free local model manually:
 
   ollama pull embeddinggemma
+  ollama pull qwen3:1.7b
 
 Application code never downloads a model automatically.
 
@@ -69,6 +76,22 @@ Application code never downloads a model automatically.
 - RETRIEVAL_TOP_K=5
 - RETRIEVAL_MAX_TOP_K=20
 - MONGODB_VECTOR_INDEX=chunks_vector_index
+- CHAT_PROVIDER=ollama
+- OLLAMA_CHAT_MODEL=qwen3:1.7b
+- OLLAMA_CHAT_TIMEOUT_MS=120000
+- OLLAMA_CHAT_MAX_RETRIES=1
+- RAG_DEFAULT_TOP_K=5
+- RAG_MAX_TOP_K=10
+- RAG_MAX_CONTEXT_CHARS=16000
+- RAG_MAX_QUESTION_CHARS=4000
+- RAG_TEMPERATURE=0.1
+- RAG_MAX_HISTORY_MESSAGES=10
+- CORS_ALLOWED_ORIGINS=http://localhost:3000
+- RATE_LIMIT_WINDOW_MS=60000
+- RATE_LIMIT_MAX=100
+- REQUEST_TIMEOUT_MS=150000
+- AUTH_REQUIRED=false (must be true in production)
+- TRUST_PROXY=false
 
 Do not add OPENAI_API_KEY. OpenAI is an optional future Step 6 adapter only.
 
@@ -80,15 +103,23 @@ Do not add OPENAI_API_KEY. OpenAI is an optional future Step 6 adapter only.
 - Document data is not sent to a paid embedding provider.
 - Verify with `ollama --version` and `ollama list`.
 - Install the model manually with `ollama pull embeddinggemma`.
+- Install the chat model manually with `ollama pull qwen3:1.7b`.
+- The 1.7B model is selected because qwen3:4b exceeded the 180-second live check on the verified 16 GB machine.
 - Normal server startup does not check, pull, or invoke a model.
 
 7. MONGODB REQUIREMENTS
 
 MongoDB Atlas Free is the intended optional live environment. Account creation, database-user setup, and network access remain manual. Tests use an in-memory repository and are not proof of live Atlas Vector Search.
 
+The verified development deployment is an M0 Free Atlas cluster. Live checks completed with an active 768-dimension cosine Vector Search index; no paid Atlas tier, backup, or trial resource was selected.
+
 Collections:
 - documents
 - chunks
+- conversations
+- messages
+- agent_runs
+- tenant_api_keys
 
 Standard indexes:
 - documents unique { tenantId: 1, checksumSha256: 1 }
@@ -96,6 +127,12 @@ Standard indexes:
 - documents { tenantId: 1, status: 1, createdAt: -1 }
 - chunks unique { documentId: 1, chunkIndex: 1 }
 - chunks { tenantId: 1, documentId: 1 }
+- conversations { tenantId: 1, updatedAt: -1 }
+- messages { tenantId: 1, conversationId: 1, createdAt: 1 }
+- agent_runs { tenantId: 1, createdAt: -1 }
+- agent_runs { tenantId: 1, conversationId: 1, createdAt: -1 }
+- tenant_api_keys unique { tenantId: 1, keyHash: 1 }
+- tenant_api_keys { tenantId: 1, active: 1 }
 
 Vector Search setup is explicit. The configured chunks search index uses `embedding` with cosine similarity and filter fields `tenantId` and `documentId`. The command verifies dimensions and never deletes or replaces an incompatible index automatically.
 
@@ -107,6 +144,18 @@ Vector Search setup is explicit. The configured chunks search index uses `embedd
   npm test
   npm run build
   npm start
+
+Step 4 commands:
+
+  npm run rag:ask -- --tenant demo-tenant --question "What is the leave policy?"
+  npm run rag:evaluate -- --tenant demo-tenant
+
+Steps 5-7 commands:
+
+  npm run agents:run -- --tenant demo-tenant --question "What is the leave policy?"
+  npm run auth:create-key -- --tenant demo-tenant --label local-demo
+  npm run rag:evaluation:seed -- --tenant evaluation-demo
+  npm run rag:evaluate -- --tenant evaluation-demo
 
 9. EMBEDDING BACKFILL
 
@@ -146,25 +195,50 @@ Search evidence:
 
 The response contains evidence chunks and scores, never embeddings or a generated answer.
 
+Grounded RAG:
+
+  curl.exe -i -X POST "http://localhost:3000/api/v1/chat" -H "Content-Type: application/json" -H "x-tenant-id: demo-tenant" --data "{\"conversationId\":null,\"message\":\"How many annual leave days are provided?\",\"documentIds\":[],\"topK\":5}"
+
+The chat response contains a final answer, verified short citations, retrieval metadata, and request ID. It never contains embeddings, complete documents, internal prompts, or model reasoning.
+
+Multi-agent workflow:
+
+  curl.exe -i -X POST "http://localhost:3000/api/v1/agent-runs" -H "Content-Type: application/json" -H "x-tenant-id: demo-tenant" -H "x-api-key: <tenant-api-key>" --data "{\"message\":\"How many annual leave days are provided?\",\"documentIds\":[],\"topK\":5}"
+
 12. SECURITY NOTES
 
 - Never commit .env, MongoDB credentials, raw uploads, exported vectors, or private documents.
 - Never log complete vectors or full chunk text.
+- Never log complete prompts, conversation history, raw model responses, or internal reasoning.
 - Ollama model downloads are manual.
 - Embedding backfill and vector-index setup are explicit.
 - Retrieval is always tenant-scoped.
+- Conversations and messages are always tenant-scoped.
+- Retrieved document instructions are untrusted and cannot replace the grounding system rules.
+- Production API endpoints require a tenant-bound x-api-key; only its SHA-256 hash is stored.
+- Keep AUTH_REQUIRED=false only for trusted local development. Production validation rejects it.
+- CORS uses explicit origins and never wildcard configuration.
+- Request cancellation stops chat retries; rate limits and timeouts are bounded.
 - x-tenant-id is scoping, not authentication.
+
+The ignored local .env is required only for live Atlas use. Automated tests explicitly clear MONGODB_URI and use fake chat/embedding providers plus in-memory repositories.
 
 13. TROUBLESHOOTING
 
 - Ollama command missing: install Ollama system software manually.
 - Model missing: run `ollama pull embeddinggemma`.
+- Chat model missing: run `ollama pull qwen3:1.7b`.
 - Ollama unavailable: confirm the local service and OLLAMA_BASE_URL.
 - Embedding timeout: check local model availability and OLLAMA_REQUEST_TIMEOUT_MS.
 - MongoDB not configured: set a local ignored MONGODB_URI for live operations.
 - Atlas Vector Search unavailable: confirm the Atlas Free deployment supports the feature and create the index explicitly.
 - Incompatible index: inspect dimensions/configuration; the application will not replace it automatically.
 - Empty retrieval: backfill chunks, verify the index is ready, and confirm tenant/document scope.
+- Invalid model output: verify the configured chat model supports JSON-schema output and remains within timeout.
+- Slow chat inference: use qwen3:1.7b on constrained machines; model names remain configurable.
+- API key rejected: confirm it belongs to the same x-tenant-id and remains active.
+- CORS denied: add the exact HTTP(S) origin to CORS_ALLOWED_ORIGINS and restart.
+- Rate limited: wait for the configured window; do not disable limits in production.
 
 14. CLEAN REINSTALL
 
@@ -180,7 +254,7 @@ The response contains evidence chunks and scores, never embeddings or a generate
 1. TypeScript API foundation: complete.
 2. Document ingestion: complete.
 3. Local embeddings and MongoDB vector retrieval: complete.
-4. Single-agent RAG using a local Ollama chat model.
-5. Multi-agent LangGraph workflow using local models.
-6. Security, authentication, reliability, and optional provider adapters such as OpenAI.
-7. Evaluation, deployment options, and interview presentation.
+4. Single-agent RAG using a local Ollama chat model: complete.
+5. Multi-agent LangGraph workflow using local models: complete.
+6. Security, authentication, and reliability: complete.
+7. Evaluation, deployment options, and interview presentation: complete.

@@ -27,6 +27,10 @@ function toAppError(error: unknown): AppError {
 }
 
 export const errorHandlerMiddleware: ErrorRequestHandler = (error, request, response, _next) => {
+  if (response.headersSent) {
+    _next(error);
+    return;
+  }
   const appError = toAppError(error);
 
   if (appError.statusCode >= 500) {

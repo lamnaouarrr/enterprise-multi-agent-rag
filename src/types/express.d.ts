@@ -3,6 +3,7 @@ declare global {
     interface Request {
       requestId: string;
       tenantId?: string;
+      abortSignal?: AbortSignal;
     }
   }
 }

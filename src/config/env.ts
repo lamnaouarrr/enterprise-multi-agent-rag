@@ -33,6 +33,13 @@ function integerEnvironmentVariable(options: {
     });
 }
 
+function booleanEnvironmentVariable(defaultValue: boolean) {
+  return z
+    .enum(["true", "false"])
+    .default(String(defaultValue) as "true" | "false")
+    .transform((value) => value === "true");
+}
+
 const modelNamePattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const indexNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -112,7 +119,90 @@ const environmentSchema = z
       .string()
       .trim()
       .regex(indexNamePattern, "MONGODB_VECTOR_INDEX is invalid")
-      .default("chunks_vector_index")
+      .default("chunks_vector_index"),
+    CHAT_PROVIDER: z.literal("ollama").default("ollama"),
+    OLLAMA_CHAT_MODEL: z
+      .string()
+      .trim()
+      .regex(modelNamePattern, "OLLAMA_CHAT_MODEL is invalid")
+      .default("qwen3:1.7b"),
+    OLLAMA_CHAT_TIMEOUT_MS: integerEnvironmentVariable({
+      name: "OLLAMA_CHAT_TIMEOUT_MS",
+      defaultValue: 120_000,
+      minimum: 1_000,
+      maximum: 600_000
+    }),
+    OLLAMA_CHAT_MAX_RETRIES: integerEnvironmentVariable({
+      name: "OLLAMA_CHAT_MAX_RETRIES",
+      defaultValue: 1,
+      minimum: 0,
+      maximum: 3
+    }),
+    RAG_DEFAULT_TOP_K: integerEnvironmentVariable({
+      name: "RAG_DEFAULT_TOP_K",
+      defaultValue: 5,
+      minimum: 1,
+      maximum: 20
+    }),
+    RAG_MAX_TOP_K: integerEnvironmentVariable({
+      name: "RAG_MAX_TOP_K",
+      defaultValue: 10,
+      minimum: 1,
+      maximum: 20
+    }),
+    RAG_MAX_CONTEXT_CHARS: integerEnvironmentVariable({
+      name: "RAG_MAX_CONTEXT_CHARS",
+      defaultValue: 16_000,
+      minimum: 1_000,
+      maximum: 100_000
+    }),
+    RAG_MAX_QUESTION_CHARS: integerEnvironmentVariable({
+      name: "RAG_MAX_QUESTION_CHARS",
+      defaultValue: 4_000,
+      minimum: 1,
+      maximum: 10_000
+    }),
+    RAG_TEMPERATURE: z
+      .string()
+      .default("0.1")
+      .transform((value, context) => {
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) {
+          context.addIssue({
+            code: "custom",
+            message: "RAG_TEMPERATURE must be a number between 0 and 2"
+          });
+          return z.NEVER;
+        }
+        return parsed;
+      }),
+    RAG_MAX_HISTORY_MESSAGES: integerEnvironmentVariable({
+      name: "RAG_MAX_HISTORY_MESSAGES",
+      defaultValue: 10,
+      minimum: 0,
+      maximum: 50
+    }),
+    CORS_ALLOWED_ORIGINS: z.string().default("http://localhost:3000"),
+    RATE_LIMIT_WINDOW_MS: integerEnvironmentVariable({
+      name: "RATE_LIMIT_WINDOW_MS",
+      defaultValue: 60_000,
+      minimum: 1_000,
+      maximum: 3_600_000
+    }),
+    RATE_LIMIT_MAX: integerEnvironmentVariable({
+      name: "RATE_LIMIT_MAX",
+      defaultValue: 100,
+      minimum: 1,
+      maximum: 10_000
+    }),
+    REQUEST_TIMEOUT_MS: integerEnvironmentVariable({
+      name: "REQUEST_TIMEOUT_MS",
+      defaultValue: 150_000,
+      minimum: 1_000,
+      maximum: 600_000
+    }),
+    AUTH_REQUIRED: booleanEnvironmentVariable(false),
+    TRUST_PROXY: booleanEnvironmentVariable(false)
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === "production" && !value.MONGODB_URI) {
@@ -136,6 +226,32 @@ const environmentSchema = z
         code: "custom",
         path: ["RETRIEVAL_TOP_K"],
         message: "RETRIEVAL_TOP_K must not exceed RETRIEVAL_MAX_TOP_K"
+      });
+    }
+
+    if (value.RAG_DEFAULT_TOP_K > value.RAG_MAX_TOP_K) {
+      context.addIssue({
+        code: "custom",
+        path: ["RAG_DEFAULT_TOP_K"],
+        message: "RAG_DEFAULT_TOP_K must not exceed RAG_MAX_TOP_K"
+      });
+    }
+
+    const origins = value.CORS_ALLOWED_ORIGINS.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    if (origins.some((origin) => origin === "*" || !/^https?:\/\//.test(origin))) {
+      context.addIssue({
+        code: "custom",
+        path: ["CORS_ALLOWED_ORIGINS"],
+        message: "CORS_ALLOWED_ORIGINS must contain explicit HTTP(S) origins"
+      });
+    }
+    if (value.NODE_ENV === "production" && (!value.AUTH_REQUIRED || origins.length === 0)) {
+      context.addIssue({
+        code: "custom",
+        path: ["AUTH_REQUIRED"],
+        message: "Production requires authentication and at least one CORS origin"
       });
     }
   });
@@ -168,7 +284,25 @@ export function parseEnvironment(input: NodeJS.ProcessEnv) {
     embeddingMaxRetries: parsed.data.EMBEDDING_MAX_RETRIES,
     retrievalTopK: parsed.data.RETRIEVAL_TOP_K,
     retrievalMaxTopK: parsed.data.RETRIEVAL_MAX_TOP_K,
-    mongodbVectorIndex: parsed.data.MONGODB_VECTOR_INDEX
+    mongodbVectorIndex: parsed.data.MONGODB_VECTOR_INDEX,
+    chatProvider: parsed.data.CHAT_PROVIDER,
+    ollamaChatModel: parsed.data.OLLAMA_CHAT_MODEL,
+    ollamaChatTimeoutMs: parsed.data.OLLAMA_CHAT_TIMEOUT_MS,
+    ollamaChatMaxRetries: parsed.data.OLLAMA_CHAT_MAX_RETRIES,
+    ragDefaultTopK: parsed.data.RAG_DEFAULT_TOP_K,
+    ragMaxTopK: parsed.data.RAG_MAX_TOP_K,
+    ragMaxContextChars: parsed.data.RAG_MAX_CONTEXT_CHARS,
+    ragMaxQuestionChars: parsed.data.RAG_MAX_QUESTION_CHARS,
+    ragTemperature: parsed.data.RAG_TEMPERATURE,
+    ragMaxHistoryMessages: parsed.data.RAG_MAX_HISTORY_MESSAGES,
+    corsAllowedOrigins: parsed.data.CORS_ALLOWED_ORIGINS.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    rateLimitWindowMs: parsed.data.RATE_LIMIT_WINDOW_MS,
+    rateLimitMax: parsed.data.RATE_LIMIT_MAX,
+    requestTimeoutMs: parsed.data.REQUEST_TIMEOUT_MS,
+    authRequired: parsed.data.AUTH_REQUIRED,
+    trustProxy: parsed.data.TRUST_PROXY
   } as const;
 }
 

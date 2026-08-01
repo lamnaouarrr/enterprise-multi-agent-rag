@@ -8,9 +8,11 @@ import { env, isTest } from "./env.js";
 const redactPaths = [
   "req.headers.authorization",
   "req.headers.cookie",
+  "req.headers.x-api-key",
   "res.headers.set-cookie",
   "*.authorization",
   "*.cookie",
+  "*.x-api-key",
   "*.set-cookie"
 ];
 

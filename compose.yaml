@@ -1,0 +1,15 @@
+services:
+  api:
+    build:
+      context: .
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      AUTH_REQUIRED: "true"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
